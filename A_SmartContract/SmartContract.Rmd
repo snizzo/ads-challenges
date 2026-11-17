@@ -1,0 +1,197 @@
+---
+title: "Smart Contracts and Ethereum"
+author: "Claudio Desideri"
+output:
+  ioslides_presentation: 
+    css: style.css
+    incremental: true
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+# Introduction
+
+## Some questions
+
+ - What is Ethereum?
+ - What is ETH?
+ - What is Gas?
+ - What is a **smart contract**?
+
+# Ethereum
+
+## What is Ethereum
+
+ - Ethereum is a decentralized blockchain network and software development platform, powered by the cryptocurrency ether (ETH).
+ - Ethereum is designed to **run code on the blockchain** using smart contracts.
+ - It is often regarded as a platform to build value, opposed to Bitcoin's platform to transfer it.
+
+## Structure of Ethereum
+
+ - Run by **nodes**, computers that execute the ethereum **software**, with **hardware**, while **online**.
+ - Each node runs 2 different engines:
+   - **Execution client**: handles transactions, executes smart contracts, updates the network state
+   - **Consensus client**: handles consensus algorithm, coordinates block creation and validation
+
+ - Since 2022 validating transactions is performed via a **Proof Of Stake** algorithm that requires validators to stake at least 32 ETH. If a validator attempts a fraud, parts of its staked funds are slashed.
+
+## Ethereum accounts
+The Ethereum network uses an account-based model:
+
+ - **EOA** (Externally Owned Account): it is owned and controlled by a human being, with a wallet software, has a private key and has no code associated.
+ - **Contract Account**: it is controlled by a smart contract, has **no private key** and has code associated
+
+Every account has a structure made by:
+
+  - **Nonce**: a counter to prevent double spending
+  - **Balance**: amount of ETH owned, expressed in Wei (1ETH = $10^{18}$ Wei)
+  - **CodeHash**: bytecode of the smart contract
+  - **StorageRoot**: hash to the root of the tree used to store the state of the account
+
+## A transaction
+A **transaction request** is a request for code execution on the EVM and a **transaction** is a fulfilled transaction request and associated change in an EVM state.
+
+For a transaction to be fulfilled, it must be validated, executed and committed to the network by another node, altering the state.
+
+```{r, echo=FALSE, out.width="90%", fig.align="center", fig.cap=""}
+knitr::include_graphics("images/transaction.webp")
+```
+
+It contains:
+ 
+ - **nonce**: sequential number of the transaction of the sender account
+ - **recipient**: destination address
+ - **value**: amount of ETH transferred
+ - **data**: the main payload of a transaction, depends on the type
+ - **signature**: allows to get sender address through cryptography
+ - **gas and fee**: how much the sender is willing to pay for the computation
+
+## Ethereum Virtual Machine
+Instead of a distributed ledger, Ethereum is a **distributed state machine**. Ethereum's state is a large data structure which holds:
+
+ - accounts
+ - balances
+ - a machine state
+
+The transition from the previous to the next state is done by executing code on the EVM, through its set of rules.
+
+The nodes running the ethereum network are the one responsible to execute the code of the smart contracts. Every node executes the same code at (almost) the same time, guaranteeing the correct outcome without having to rely on third parties.
+
+```{r, echo=FALSE, out.width="90%", fig.align="center", fig.cap=""}
+knitr::include_graphics("images/evm.webp")
+```
+
+The EVM executes as a stack machine, with a depth of 1024 items. During execution the EVM maintains a transient memory (as a word-addressed byte array), which does not persist between transactions.
+
+Compiled smart contract bytecode executes as a number of EVM opcodes: 
+
+ - XOR, AND, ADD, SUB, etc.
+ - ADDRESS, BALANCE, BLOCKHASH, etc. 
+ - TSTORE and TLOAD (access to transient storage)
+ 
+```{r, echo=FALSE, out.width="90%", fig.align="center", fig.cap=""}
+knitr::include_graphics("images/evminternals.webp")
+```
+
+## Smart contract
+A **reusable snippet of code** (a program) which a developer publishes into EVM state. Anyone can request that the smart contract code be executed by making a transaction request. Because developers can write arbitrary executable applications into the EVM (games, marketplaces, financial instruments, etc.) by publishing smart contracts, these are often also called dapps, or **Decentralized Apps**.
+
+ - Smart contracts are the fundamental building blocks of Ethereum's application layer. They are computer programs stored on the blockchain that follow "if this then that" logic, and are guaranteed to execute according to the rules defined by its code, which cannot be changed once created.
+ - Term coined in 1994 by Nick Szabo, which wrote an introduction to the concept and an exploration of what smart contracts could do.
+ - He envisioned a digital marketplace where automatic, cryptographically-secure processes enable transactions and business functions to happen without trusted intermediaries.
+
+## Potential uses of smart contracts
+
+ - Games: cryptokitties, casino's like betting games (why is it important?), ...
+ - Finance: Decentralised Exchanges (DEX), ...
+ - Bureaucracy: Digital Identity, private property, ...
+ 
+## Smart contracts in Ethereum
+
+ - Software written in a specialized programming language **Solidity** and compiled into bytecode that can be executed by the **Ethereum Virtual Machine (EVM)**.
+ - Created by sending a transaction with an **empty recipient**. The **data** field (payload) contains the bytecode to be executed.
+ - Run by sending a transaction with the **data** field containing the function to be called, along with the parameters.
+ - The cost needed to run the contract for a user is called **gas**.
+
+## Example: Provably fair flip coin game
+
+We'll see a perfect example of a popular usage of smart contracts: betting games. The typical casino player sometimes thinks the game is rigged for him to lose, but with the help of a blockchain we can make this provably fair.
+
+The structure is rather simple:
+
+ - Load funds in the contract (contract ownership)
+ - Run the `flip` function with our `_guess` as parameter.
+ - Generate a **random number** (we'll see more on this later)
+ - Check if our guess of the random number being even or odd is true
+ - If true, instantly pay double the amount to the player (address)
+
+Let's see the code:
+
+```
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract MiniCoinFlip {
+    event FlipResult(address indexed player, bool won, uint256 payout);
+    
+    // can receive money directly
+    constructor() payable {}
+
+    // contract funds in order to pay wins
+    receive() external payable {}
+
+    // actual betting function
+    function flip(bool _guess) external payable {
+        require(msg.value > 0, "Please bet something");
+        require(address(this).balance >= msg.value * 2, "Insufficient contract funds");
+
+        // pseudo random number from block data and player address
+        uint256 random = uint256(
+            keccak256(abi.encodePacked(block.prevrandao, block.timestamp, msg.sender))
+        );
+
+        // even == true, odd == false
+        bool coinResult = (random % 2 == 0);
+
+        // check win and (in case) pay the winner
+        if (coinResult == _guess) {
+            uint256 prize = msg.value * 2;
+            payable(msg.sender).transfer(prize);
+            emit FlipResult(msg.sender, true, prize);
+        } else {
+            emit FlipResult(msg.sender, false, 0);
+        }
+    }
+}
+```
+
+**Remix** (https://app.remix.live/) permits to simulate an EVM in which we can test our smart contracts in order not to spend a critical amount of money developing.
+
+Let's see deploy it and run now! (live demo)
+
+## Limitations
+
+The flip game is **provably fair**, the player can check the code that will be executed before even playing. This is not possible in a standard casino, where we have to trust a third party institution.
+
+Unfortunately, due to this being a small example, it comes with a big limitation: the `random` number calculated as our coin flip can be potentially exploited by a validator by theoretically influencing `block.prevrandao` or `block.timestamp`. In real world uses we'd have used an external oracle like **Chainlink**.
+
+## Bibliography
+This presentation includes data and images from:
+
+ - https://ethereum.org/smart-contracts/
+ - https://ethereum.org/what-is-ethereum/
+ - https://ethereum.org/run-a-node/
+ - https://ethereum.org/developers/docs/transactions/
+ - https://ethereum.org/developers/docs/evm/
+ - https://ethereum.org/developers/docs/dapps/
+ - https://ethereum.org/developers/tutorials/deploying-your-first-smart-contract/
+
+## Thank you!
+
+```{r, echo=FALSE, out.width="80%", fig.align="center", fig.cap=""}
+knitr::include_graphics("images/proofoflife.png")
+```
