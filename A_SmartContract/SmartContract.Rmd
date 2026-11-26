@@ -98,7 +98,7 @@ knitr::include_graphics("images/evminternals.webp")
 ```
 
 ## Smart contract
-A **reusable snippet of code** (a program) which a developer publishes into EVM state. Anyone can request that the smart contract code be executed by making a transaction request. Because developers can write arbitrary executable applications into the EVM (games, marketplaces, financial instruments, etc.) by publishing smart contracts, these are often also called dapps, or **Decentralized Apps**.
+A **reusable snippet of code** (a program) which a developer publishes into EVM state. Anyone can request the smart contract code to be executed by making a transaction request. Because developers can write arbitrary executable applications into the EVM (games, marketplaces, financial instruments, etc.) by publishing smart contracts, these are often also called dapps, or **Decentralized Apps**.
 
  - Smart contracts are the fundamental building blocks of Ethereum's application layer. They are computer programs stored on the blockchain that follow "if this then that" logic, and are guaranteed to execute according to the rules defined by its code, which cannot be changed once created.
  - Term coined in 1994 by Nick Szabo, which wrote an introduction to the concept and an exploration of what smart contracts could do.
