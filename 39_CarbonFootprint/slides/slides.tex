@@ -1,0 +1,139 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+
+\definecolor{ink}{HTML}{1F2A33}
+\definecolor{accent}{HTML}{2E7D6B}
+\definecolor{accent2}{HTML}{C4552D}
+\definecolor{light}{HTML}{F4F7F6}
+
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=ink,bg=light}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{subtitle}{fg=accent}
+\setbeamercolor{author}{fg=ink}
+\setbeamercolor{institute}{fg=accent}
+\setbeamercolor{date}{fg=ink}
+\setbeamercolor{frametitle}{bg=light}
+
+\setbeamertemplate{frametitle}{\vskip0.4em\insertframetitle\vskip0.2em}
+\setbeamertemplate{itemize item}{\small\textbullet}
+
+\title[Carbon Footprint]{Carbon Footprint}
+\subtitle{Interactive globe and cumulative-emission imagery}
+\author{Claudio Desideri}
+\date{}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \vspace{2.5em}
+  \begin{center}
+    {\Huge\textbf{Carbon Footprint}\par}
+    \vskip0.6em
+    {\Large Interactive globe and cumulative-emission imagery\par}
+    \vskip1.2em
+    {\large Claudio Desideri\par}
+  \end{center}
+\end{frame}
+
+\begin{frame}{1. Our World in Data}
+  \begin{itemize}
+    \item CO\textsubscript{2} from fossil fuels and industry (coal, oil, gas, \dots) in millions of tonnes
+    \item Per-country emissions do not include CO\textsubscript{2} from imported goods
+    \item Excluded: soil use, methane and N\textsubscript{2}O
+  \end{itemize}
+  \vspace{0.6em}
+  \begin{center}
+    {\large 212 countries, 1750--2025}\\[0.2em]
+    {\small (some empty data counts as zero)}
+  \end{center}
+\end{frame}
+
+\begin{frame}{2. The globe: yearly emissions}
+  \begin{itemize}
+    \item One tower for each country, placed at the middle (lat/lon)
+    \item Height = $\sqrt{\text{annual emissions} / \text{historical max from any country}}$ or log scale
+    \item Maximum is common between all years and countries, so heights are comparable
+    \item Atmosphere radiance = yearly global emissions
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{2. Built with local generative AI}
+  \begin{itemize}
+    \item Built in HTML / JavaScript using local generative AI
+    \item \textbf{\texttt{tiel coder Q4}} (qwen3.6-a3b peculiar ragdoll coding finetune)
+    \item \textbf{\texttt{inkling 2 mini Q4}}
+    \item \textbf{polystrata + opencode} as harness
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{3. Images: cumulative}
+  \begin{itemize}
+    \item Images are generated from a ComfyUI pipeline with the main model \textbf{Juggernaut-XL-v9},
+          fixed seed and variable prompt
+    \item \textbf{Prompt}
+    \begin{itemize}
+      \item Continent data, 1850--2024 (Africa from 1884)
+      \item Continent's cumulative CO$_2$ transformed into $s$ between 0 and 1
+      \item $s = 0$: clean environment;\quad $s = 1$: heavy smog
+      \item $s = \left(\frac{\text{value}}{\text{max between continents in 2024}}\right)^{\gamma}$,\; $\gamma = [\text{value}]$
+      \item Year is not in the prompt: each image depends only on continent and $s$
+    \end{itemize}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{4. The image pipeline}
+  \textbf{Diffusion model:} Juggernaut \textit{RunDiffusionPhoto2 Lightning 4 Steps}, based on StableDiffusionXL distilled to be fast --- generates an image in 5 steps, with deterministic sampler \texttt{euler} and scheduler \texttt{sgm\_uniform}.
+  \vspace{0.5em}
+  \begin{center}
+    \begin{tikzpicture}[
+      node distance=0.35cm,
+      box/.style={draw=accent, rounded corners=3pt, fill=light, inner sep=5pt, text width=3.55cm, align=center, font=\footnotesize},
+      arr/.style={-{Stealth[length=2.5mm]}, thick, accent}
+    ]
+      \node[box] (neg) {Negative prompt};
+      \node[box, right=of neg] (pos) {Positive prompt (clean) + (smog)};
+      \node[box, right=of pos, text width=3.8cm] (cond) {ConditioningAverage\\[0.15em] $\text{strength}\cdot\text{smog} + (1-\text{strength})\cdot\text{clean}$};
+      \node[box, below=0.7cm of cond] (ks) {KSampler (txt2img)\\ iterative denoising};
+      \node[box, left=of ks] (save) {Save image};
+      \draw[arr] (neg) -- (pos);
+      \draw[arr] (pos) -- (cond);
+      \draw[arr] (cond) -- (ks);
+      \draw[arr] (ks) -- (save);
+    \end{tikzpicture}
+  \end{center}
+  \vskip0.5em
+  \begin{center}One image per (year, continent) --- around 1000 images.\end{center}
+\end{frame}
+
+\begin{frame}{5. Limits}
+  \begin{itemize}
+    \item \textbf{Globe}: shows who emits more today
+    \item \textbf{Images}: who emitted more cumulatively
+  \end{itemize}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item \textbf{Total, not per capita}: big countries therefore have high towers
+    \item \textbf{Qualitative images}: the relation between $s$ and what we can see is being generated
+          by a diffusion model
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Live Demo}
+  \begin{center}
+    \includegraphics[height=0.75\textheight]{images/qrcode.png}
+  \end{center}
+\end{frame}
+
+\end{document}
