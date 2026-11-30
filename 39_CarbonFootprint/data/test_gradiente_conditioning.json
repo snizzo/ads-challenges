@@ -1,0 +1,57 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "Juggernaut_RunDiffusionPhoto2_Lightning_4Steps.safetensors"
+    }
+  },
+  "2": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "photorealistic, 3d render, deformed, blurry, bad anatomy, text, watermark",
+      "clip": ["1", 1]
+    }
+  },
+  "3": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {"width": 1344, "height": 768, "batch_size": 1}
+  },
+  "10": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "anime film still, Makoto Shinkai style, cel shaded, wide shot, an 8-year-old girl with short brown bob hair and a teal dress, seen from behind, walking on a dirt road through countryside, distant brick factory chimneys, lush green grass, clear blue sky, morning sunlight",
+      "clip": ["1", 1]
+    }
+  },
+  "11": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "anime film still, Makoto Shinkai style, cel shaded, wide shot, an 8-year-old girl with short brown bob hair and a teal dress, seen from behind, walking on a dirt road through countryside, distant brick factory chimneys, dead dry grass, (thick smog:1.4), grey polluted sky, dark heavy air",
+      "clip": ["1", 1]
+    }
+  },
+
+  "20": {"class_type": "ConditioningAverage", "inputs": {"conditioning_to": ["11", 0], "conditioning_from": ["10", 0], "conditioning_to_strength": 0.0}},
+  "21": {"class_type": "ConditioningAverage", "inputs": {"conditioning_to": ["11", 0], "conditioning_from": ["10", 0], "conditioning_to_strength": 0.25}},
+  "22": {"class_type": "ConditioningAverage", "inputs": {"conditioning_to": ["11", 0], "conditioning_from": ["10", 0], "conditioning_to_strength": 0.5}},
+  "23": {"class_type": "ConditioningAverage", "inputs": {"conditioning_to": ["11", 0], "conditioning_from": ["10", 0], "conditioning_to_strength": 0.75}},
+  "24": {"class_type": "ConditioningAverage", "inputs": {"conditioning_to": ["11", 0], "conditioning_from": ["10", 0], "conditioning_to_strength": 1.0}},
+
+  "30": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["20", 0], "negative": ["2", 0], "latent_image": ["3", 0], "seed": 42, "steps": 5, "cfg": 1.5, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}},
+  "31": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["21", 0], "negative": ["2", 0], "latent_image": ["3", 0], "seed": 42, "steps": 5, "cfg": 1.5, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}},
+  "32": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["22", 0], "negative": ["2", 0], "latent_image": ["3", 0], "seed": 42, "steps": 5, "cfg": 1.5, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}},
+  "33": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["23", 0], "negative": ["2", 0], "latent_image": ["3", 0], "seed": 42, "steps": 5, "cfg": 1.5, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}},
+  "34": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["24", 0], "negative": ["2", 0], "latent_image": ["3", 0], "seed": 42, "steps": 5, "cfg": 1.5, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}},
+
+  "40": {"class_type": "VAEDecode", "inputs": {"samples": ["30", 0], "vae": ["1", 2]}},
+  "41": {"class_type": "VAEDecode", "inputs": {"samples": ["31", 0], "vae": ["1", 2]}},
+  "42": {"class_type": "VAEDecode", "inputs": {"samples": ["32", 0], "vae": ["1", 2]}},
+  "43": {"class_type": "VAEDecode", "inputs": {"samples": ["33", 0], "vae": ["1", 2]}},
+  "44": {"class_type": "VAEDecode", "inputs": {"samples": ["34", 0], "vae": ["1", 2]}},
+
+  "50": {"class_type": "SaveImage", "inputs": {"images": ["40", 0], "filename_prefix": "grad/s000"}},
+  "51": {"class_type": "SaveImage", "inputs": {"images": ["41", 0], "filename_prefix": "grad/s025"}},
+  "52": {"class_type": "SaveImage", "inputs": {"images": ["42", 0], "filename_prefix": "grad/s050"}},
+  "53": {"class_type": "SaveImage", "inputs": {"images": ["43", 0], "filename_prefix": "grad/s075"}},
+  "54": {"class_type": "SaveImage", "inputs": {"images": ["44", 0], "filename_prefix": "grad/s100"}}
+}
