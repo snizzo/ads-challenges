@@ -1,0 +1,195 @@
+---
+title: "Global CO₂ emissions"
+author: "Claudio Desideri"
+output:
+  html_document:
+    theme: spacelab
+    highlight: pygments
+---
+
+```{r setup, include=FALSE}
+# cache results
+knitr::opts_chunk$set(cache=TRUE, message=FALSE, warning=FALSE)
+```
+In this data challenge we explore the global CO₂ emissions using the Our World in Data carbon-emissions dataset (`data/owid-co2-data.csv`).
+
+Let's consider that:
+
+* `co2` is measured in million tonnes (Mt) per year
+* `co2_per_capita` is measured in tonnes per person
+* `cumulative_co2` is the sum of all the emissions since 1750, in Mt
+
+# Import libraries
+
+Let's import all the useful libraries.
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+```
+
+# About the dataset
+
+Let's load the data and have a first look.
+
+```{r}
+co2 <- read_csv("data/owid-co2-data.csv", show_col_types = FALSE)
+
+nrow(co2)
+ncol(co2)
+range(co2$year)
+n_distinct(co2$country)
+```
+
+Each row is one country in one year, from 1750 to 2025. There are a lot of columns, so let's understand what the main ones mean:
+
+ - `country`, `year`, `iso_code`: the **identity** of the row.
+ - `population`, `gdp`: the **economy** of the country. Note that `gdp` is the **total** GDP, not per capita.
+ - `co2`, `co2_per_capita`, `co2_per_gdp`: the **total emissions**, in absolute value, per person and per dollar.
+ - `coal_co2`, `oil_co2`, `gas_co2`, `cement_co2`, `flaring_co2`, `other_industry_co2`: emissions **by fuel source**.
+ - `cumulative_co2`: the **historical** emissions summed up year by year.
+ - `primary_energy_consumption`, `energy_per_capita`: the **energy** used.
+
+There are also columns about land use, other greenhouse gases and temperature change, but we won't use them here.
+
+## Countries vs regions
+
+The `country` column mixes actual countries with aggregate regions like World, Asia, Europe or High-income countries. The regions don't have an ISO code, so we can use that to separate them.
+
+```{r}
+countries = co2 |> filter(!is.na(iso_code))
+world = co2 |> filter(country == "World")
+
+n_distinct(countries$country)
+n_distinct(co2$country[is.na(co2$iso_code)])
+```
+
+So we have **223** actual countries and **36** regions. From now on we compare only countries, and we use the World row just for the global totals.
+
+# Data quality
+
+Let's see how many missing values we have in the variables we are going to use.
+
+```{r}
+key_vars = c("co2", "co2_per_capita", "coal_co2", "oil_co2", "gas_co2", "cement_co2",
+             "cumulative_co2", "population", "gdp", "energy_per_capita")
+
+countries |>
+  summarise(across(all_of(key_vars), ~ round(100 * mean(is.na(.x))))) |>
+  pivot_longer(everything(), names_to = "column", values_to = "pct_missing") |>
+  arrange(desc(pct_missing))
+```
+
+We can see that **a lot of values are missing**, especially for the energy columns. This is expected because the dataset starts in 1750, but energy statistics and similar modern indicators start only around 1965-1990, so they are empty for all the years before. So we just have to remember to use `na.rm = TRUE` and to analyse those variables only for the modern years.
+
+# Global emissions over time
+
+Let's plot the total emissions of the world year by year.
+
+```{r}
+ggplot(world, aes(x = year, y = co2)) +
+  geom_area(fill = "steelblue", alpha = 0.8) +
+  labs(x = "Year", y = "CO₂ emissions (Mt)")
+```
+
+We can see that emissions were almost flat until 1800 and then they **grow exponentially**, that is the effect of the Industrial Revolution. After 1950 the curve gets even steeper, and today the world emits **about 37-39 billion tonnes** of CO₂ every year.
+
+And what about emissions per person?
+
+```{r}
+ggplot(world, aes(x = year, y = co2_per_capita)) +
+  geom_area(fill = "orange", alpha = 0.8) +
+  labs(x = "Year", y = "CO₂ per person (t)")
+```
+
+Per capita emissions went from almost $0$ in 1800 to **about 4.7 tonnes per person** today. So each person also emits much more than before.
+
+# Who emits the most?
+
+Let's compare the countries in 2021, since it's the year with the best coverage for all the columns.
+
+```{r}
+REF_YEAR = 2021
+
+countries |>
+  filter(year == REF_YEAR) |>
+  slice_max(co2, n = 15) |>
+  ggplot(aes(x = co2, y = reorder(country, co2))) +
+  geom_col(fill = "steelblue") +
+  labs(x = "CO₂ emissions (Mt)", y = NULL)
+```
+
+We can see that **China and United States** are by far the biggest emitters, together they make about 44% of the global emissions. Then we have India, Russia and Japan.
+
+But big countries emit more just because they have more people, so let's look at the per capita emissions.
+
+```{r}
+countries |>
+  filter(year == REF_YEAR) |>
+  slice_max(co2_per_capita, n = 20) |>
+  ggplot(aes(x = co2_per_capita, y = reorder(country, co2_per_capita))) +
+  geom_col(fill = "firebrick") +
+  labs(x = "CO₂ per person (t)", y = NULL)
+
+countries |>
+  filter(year == REF_YEAR) |>
+  summarise(median_co2_per_capita = median(co2_per_capita, na.rm = TRUE))
+```
+
+The big emitters are Qatar, Brunei, Bahrain and Saudi Arabia, with 20-35 tonnes per person, while the median country emits only about 3 tonnes per person.
+
+# The fuel mix
+
+Let's see where the emissions come from.
+
+```{r}
+fuels = c("coal_co2", "oil_co2", "gas_co2", "cement_co2", "flaring_co2", "other_industry_co2")
+
+world |>
+  filter(year >= 1965) |>
+  select(year, all_of(fuels)) |>
+  pivot_longer(cols = all_of(fuels), names_to = "fuel", values_to = "emissions") |>
+  ggplot(aes(x = year, y = emissions, fill = fuel)) +
+  geom_area(position = "stack") +
+  labs(x = "Year", y = "CO₂ emissions (Mt)")
+```
+
+We can see that **coal is still the biggest source**, followed by oil and then gas. Oil grew a lot until the 70s and then slowed down, while gas and coal kept growing. Cement is small but it's growing too.
+
+# Economy and emissions
+
+Is a richer country also a bigger emitter? Since `gdp` is the total GDP, we first compute the GDP per capita.
+
+```{r}
+countries |>
+  filter(year == REF_YEAR, !is.na(gdp), !is.na(co2_per_capita)) |>
+  mutate(gdp_per_capita = gdp / population) |>
+  ggplot(aes(x = gdp_per_capita, y = co2_per_capita, size = population)) +
+  geom_point(alpha = 0.5, color = "darkgreen") +
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "GDP per capita (log)", y = "CO₂ per person (t, log)")
+```
+
+Visually we can see that richer countries **generally emit more per person**. Some rich countries (for example in Europe) have relatively low emissions, while the oil producers are both rich and very high emitters. So wealth is not the only thing that matters, also the energy structure of the country is important.
+
+# Historical emissions
+
+CO₂ stays in the atmosphere for a long time, so the **cumulative** emissions are a better measure of the contribution of each country to climate change.
+
+```{r}
+countries |>
+  filter(year == max(year)) |>
+  slice_max(cumulative_co2, n = 15) |>
+  ggplot(aes(x = cumulative_co2, y = reorder(country, cumulative_co2))) +
+  geom_col(fill = "purple") +
+  labs(x = "Cumulative CO₂ emissions since 1750 (Mt)", y = NULL)
+```
+
+We can see that **United States is the biggest historical emitter**, followed by China, Russia, Germany and United Kingdom. So even if China today emits more than twice the United States every year, historically the United States emitted a lot more.
+
+# Conclusions
+
+Global emissions grew exponentially since the Industrial Revolution and even faster after 1950, both in total and per person. The emissions are concentrated in few big countries (China and United States make almost half of them), but per capita the biggest emitters are small oil producing countries. Coal is still the main source, and richer countries tend to emit more but not always. Finally the ranking changes a lot if we look at the historical emissions instead of a single year, with the United States leading, and this is the reason why the responsibility for climate change is so debated.
