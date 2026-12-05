@@ -1,0 +1,146 @@
+---
+title: "A dolphin social network"
+output: html_document
+author: "Claudio Desideri"
+editor_options: 
+  chunk_output_type: inline
+---
+```{r setup, include=FALSE}
+# cache results
+knitr::opts_chunk$set(cache=TRUE, fig.align='center', echo = TRUE, eval = TRUE,  message=FALSE, warning=FALSE)
+```
+
+David Lusseau, a researcher at the University of Aberdeen, observed the group of dolphins of Doubtful Sound. Every time a school of dolphins was encountered in the fjord between 1995 and 2001, each adult member of the school was photographed and identified from natural markings on the dorsal fin. This information was utilised to determine how often two individuals were seen together. Read the [full story](https://medium.com/@cento_otto/a-social-network-of-dolphins-c073f3b8502d).
+
+## Dataset
+* A [CSV](dolphin_nodes.csv) with ids, names and sex of dolphins
+* A [CSV](dolphin_edges.csv) with ties among dolphins
+
+## Data challenges
+1. Are tied dolphins friends or lovers? 
+2. Compute degree, closeness, betweenness and PageRank on the network. Are female dolphins performing better than male ones on these metrics?
+3. Study the correlation among the four centrality measures and visualize it with the [corrplot](https://cran.r-project.org/web/packages/corrplot/vignettes/corrplot-intro.html) package
+
+
+## Load libraries
+```{r}
+library(tidyverse)
+library(igraph)
+library(tidygraph)
+library(ggraph)
+```
+
+## Load the dataset
+
+Let's load the dataset.
+
+```{r}
+nodes = read_csv("data/dolphin_nodes.csv")
+edges = read_csv("data/dolphin_edges.csv")
+```
+
+# Build the graph
+
+Let's build the graph. We have to add an `id` column since the edges dataset has dolphins coded as integers while the nodes one has just names.
+
+```{r}
+nodes = nodes |> mutate( id = row_number()) |>
+             select(id, everything())
+```
+
+# Friendship or love?
+I assumed there's a `friendship` between dolphins of the same sex and `love` between dolphins of the opposite sex. 
+
+```{r}
+edges_with_sex_rel = edges |>
+  left_join(nodes |> select(id, sex), by = c("x" = "id")) |>
+  rename(sex_x = sex) |>
+  left_join(nodes |> select(id, sex), by = c("y" = "id")) |>
+  rename(sex_y = sex) |>
+  mutate(type = 
+           case_when(
+              sex_x == "U" | sex_y == "U" ~ "unknown",
+              sex_x == sex_y              ~ "friendship",
+              TRUE                        ~ "love"
+            )
+         )
+
+edges_with_rel = edges_with_sex_rel |> select( -c(sex_x, sex_y) )
+
+# count the amount
+edges_with_rel |> count(type)
+
+# build graph
+g <- graph_from_data_frame(
+  d = edges_with_sex_rel |> select( -c(sex_x, sex_y)),
+  directed = FALSE,
+  vertices = nodes
+)
+```
+We can see that there are more friends (104) than lovers(44), while (11) are unknown because we couldn't determine the sex from the dataset.
+
+# Metrics
+
+Let's calculate degree, closeness, betweeness and pagerank. Then we'll add these to a node table.
+
+```{r}
+deg <- degree(g)
+clo <- closeness(g)
+bet <- betweenness(g)
+pr  <- page_rank(g)$vector
+
+nodes_with_metrics <- nodes |>
+  mutate(
+    degree = deg,
+    closeness = clo,
+    betweenness = bet,
+    pagerank = pr
+  ) |> filter(sex %in% c("F", "M"))
+```
+
+Now let's analyze the performance of these metrics per sex.
+
+```{r}
+nodes_with_metrics |> 
+  group_by(sex) |> 
+  summarise(
+    mean_degree = mean(degree),
+    mean_closeness = mean(closeness),
+    mean_betweenness = mean(betweenness),
+    median_betweeness = median(betweenness),
+    mean_pagerank = mean(pagerank)
+  )
+```
+
+```{r}
+# boxplot
+nodes_with_metrics |>
+  pivot_longer(c(degree, closeness, betweenness, pagerank), names_to = "metric") |>
+  ggplot(aes(sex, value)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.15, alpha = 0.6) +
+  facet_wrap(~metric, scales = "free_y")
+```
+It seems that female are performing better with a slightly higher mean degree, closeness and betweenness. Pagerank is more less comparable. We can also notice that the mean betweenness is pushed up by a few strong outliers, median is lower.
+
+# Correlation
+
+```{r}
+centrality_cols <- nodes_with_metrics |> 
+  select(degree, closeness, betweenness, pagerank)
+
+# calculate correlation matrix
+cor_matrix <- cor(centrality_cols)
+
+library(corrplot)
+corrplot(cor_matrix, method = "circle", type = "upper",
+         addCoef.col = "black", tl.col = "black")
+```
+
+```{r}
+cor_spearman <- cor(centrality_cols, method = "spearman")
+corrplot(cor_spearman, method = "circle", type = "upper",
+         addCoef.col = "black", tl.col = "black")
+```
+
+All centrality measures are positively correlated with the degree and pagerank almost overlapping. Betweeness is also highly correlated using Spearman, due to a few dolphins with very high betweenness.
