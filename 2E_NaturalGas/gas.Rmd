@@ -1,0 +1,158 @@
+---
+title: "European natural gas pipeline network"
+output: html_document
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, echo = TRUE, eval = TRUE, warning = FALSE, message = FALSE)
+```
+
+
+We work on the European natural gas pipeline network. Data comes from the website of the [International Energy Agency](https://www.iea.org). The network is depicted here: [European natural gas pipeline network](iea.png). The nodes of the gas network are countries and the edges are undirected pipes weighted with cumulative gas flow.  
+
+## Dataset
+
+XML encoding of the gas network: [gas.xml](gas.xml)   
+
+
+## Data challenges
+
+1. On the gas network, compute and compare Katz centrality and power. 
+2. In particular, identify powerful contries that are not central and central countries that are not powerful. 
+3. Moreover, plot the network with node size proportional to power and centrality and edge width proportional to gas flow. 
+
+
+# Reading graph
+
+Let's read the graph.
+
+```{r}
+library(igraph)
+g = read_graph("data/gas.xml", format = "graphml")
+```
+
+# Katz centrality and power
+
+Let's compute Katz centrality.
+
+```{r}
+A = as_adjacency_matrix(g, attr = "weight", sparse = FALSE)
+r = max(abs(eigen(A, symmetric = TRUE, only.values = TRUE)$values))
+alpha = 0.85 / r
+
+c = alpha_centrality(g, alpha = alpha, exo = 1) - 1
+```
+
+Let's define the power function.
+
+```{r}
+power = function(A, t) {
+  A = as.matrix(A)
+  n = nrow(A)
+  x0 = rep(0, n)
+  x1 = rep(1, n)
+  x2 = rep(1, n)
+  diff = 1
+  eps = 1 / 10^t
+  iter = 0
+  while (diff > eps) {
+    x0 = x1
+    x1 = x2
+    x2 = as.vector((1 / x2) %*% A)
+    diff = sum(abs(x2 - x0))
+    iter = iter + 1
+  }
+  alpha = as.numeric(((1 / x2) %*% A[, 1]) / x2[1])
+  x2 = sqrt(alpha) * x2
+  list(vector = x2, iter = iter)
+}
+```
+
+And compute it.
+
+```{r}
+n = vcount(g)
+Ad = A + diag(0.15, n)
+p = power(Ad, 6)$vector
+names(p) = V(g)$name
+```
+
+Let's see the countries that ranks best in katz centrality.
+```{r}
+sort(rank(c)) |> tail()
+```
+And the countries that ranks best with power.
+```{r}
+sort(rank(p)) |> tail()
+```
+
+We can see that Germany tops all the measures, along with Slovak Republic being quite high in both. Italy has also a high power value meaning it holds few links but with important friends, while Netherlands, Czech Republic and Belgium have high centrality, meaning a lot of walks passes through them and they have a lot of connections.
+
+Now compare the results.
+
+```{r}
+df = data.frame(country = V(g)$name, katz = c, power = p)
+
+cor(df$katz, df$power, method = "kendall")
+
+plot(rank(df$katz), rank(df$power),
+     xlab = "Rank Katz", ylab = "Rank power", pch = 19)
+abline(0, 1, lty = 2)
+text(rank(df$katz), rank(df$power), df$country, pos = 3, cex = 0.7)
+```
+
+The two metrices are quite correlated. There are, however, some noticeable outsiders having one of the two characteristics higher than the other.
+
+# High power / low centrality and opposite
+
+Let's find out powerful countries with low katz centrality and high power and the opposite. We'll again use the rank functions to compare them. This way, we'll have the countries ranked top for high power and low centrality, while the bottom one are with low power and high centrality.
+
+```{r}
+d = sort(rank(p) - rank(c))
+
+highp_lowc = tail(d)
+lowp_highc = head(d)
+```
+
+High power - low centrality: (more ranks higher)
+```{r}
+highp_lowc
+```
+
+Low power - high centrality: (less ranks higher)
+```{r}
+lowp_highc
+```
+
+So the countries with less connections but of a stronger importance are Turkey, Spain and Italy. The one with many connections are instead Latvia, Romania and Sweden.
+
+# Visually plot the network
+
+Now let's visually plot the network with the node size proportional to power.
+
+```{r fig.width = 12, fig.height = 15}
+lay = layout_with_gem(g)
+
+pw = p[V(g)$name]
+V(g)$size = 5 + 20 * (pw - min(pw)) / (max(pw) - min(pw))
+
+w = E(g)$weight
+E(g)$width = 0.5 + 8.5 * (w - min(w)) / (max(w) - min(w))
+
+plot(g, layout = lay,
+     vertex.color = "lightblue", vertex.frame.color = "black",
+     vertex.size = V(g)$size, edge.width = E(g)$width)
+```
+
+Now the node size is proportional to centrality.
+
+```{r fig.width = 12, fig.height = 15}
+cw = c[V(g)$name]
+V(g)$size = 5 + 20 * (cw - min(cw)) / (max(cw) - min(cw))
+
+plot(g, layout = lay,
+     vertex.color = "lightblue", vertex.frame.color = "black",
+     vertex.size = V(g)$size, edge.width = E(g)$width)
+```
