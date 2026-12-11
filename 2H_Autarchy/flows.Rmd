@@ -1,0 +1,163 @@
+---
+title: "Interdisciplinarity and autarchy in science"
+author: "Claudio Desideri"
+output:
+  html_document:
+    df_print: paged
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache=TRUE, fig.align='center', message = FALSE, warning = FALSE)
+```
+
+You are given the flow matrix containing citations among academic papers in disciplines. Rows and colums maps to disciplines and an entry in position $i$ and $j$ of the matrix corresponds to the *absolute* flow of citations from discipline $i$ to discipline $j$. Source: [Quantifying the higher-order influence of scientific publications](https://link.springer.com/article/10.1007/s11192-020-03580-9).
+
+1. The [discipline names](disciplines.txt) and the [discipline sizes](size.txt)
+2. The [absolute flows](flows.txt) (one row per line)
+
+## Challanges
+1. What are the most self-citing disciplines? And the most cited ones?
+1. Normalize the flows by comparing observed and expected flows (see note below)
+1. Visualize the normalized flow network using one of the tests
+1. Discover the most interdisciplinary disciplines using Rao quadratic entropy
+
+The expected flow from node $i$ to node $j$ is $$\frac{out_i \cdot in_j}{n}$$ with $in_j$ the inflow of $j$, $out_i$ the outflow of $i$, and $n$ the total flow. Indeed $in_j / n$ is the probability of flowing to $j$, and hence $out_i \cdot in_j/n$ is the expected flow coming from $i$ and directed to $j$. 
+
+If $F$ is the flow matrix and $E$ is the expected flow matric, we can compare them in two ways:
+
+1. X-test: $$\frac{F - E}{\sqrt{E}}$$ 
+2. G-test: $$F * \log \frac{F}{E}$$
+
+## Read dataset
+```{r read}
+# discipline names
+disc = scan("data/disciplines.txt", what = character(0), sep="\n")
+
+# number of disciplines
+ndisc = length(disc)
+
+# size of disciplines (number of papers)
+size_disc = scan("data/size.txt", what = numeric(0), sep="\n")
+
+# flow matrix: entry in position (i,j) are citations from i to j
+F = matrix(scan("data/flows.txt", what = numeric(0), sep=","), nrow = ndisc, ncol = ndisc)
+```
+
+## Load libraries
+
+```{r}
+library(dplyr)
+library(ggraph)
+library(igraph)
+```
+
+## Self citations
+
+For how the matrix has been defined, disciplines self citing is available in the diagonal of the matrix.
+
+```{r}
+self_citations = diag(F)
+
+self_citing = data.frame(
+  discipline = disc,
+  self_citations = self_citations
+)[order(-self_citations), ]
+
+head(self_citing, 5)
+```
+
+The most self cited are Clinical Medicine, Physics and material science and Chemistry and chemical engineering.
+
+```{r}
+cited = colSums(F)
+
+most_cited = data.frame(
+  discipline = disc,
+  citations_received = cited
+)[order(-cited), ]
+
+head(most_cited, 5)
+```
+
+
+The most cited are Clinical Medicine, Physics and material science and Basic life sciences.
+
+## Normalization
+
+Now we're asking ourselves if all the citations (especially the most cited ones) are just because of the field size or becase they're a bit unusally self cited.
+
+We can then normalize them by making a test and comparing the observed values with the one expected in case we pick a citation at random.
+
+```{r}
+n = sum(F)
+
+# citations given by discipline
+outflow = rowSums(F)
+# citations received by discipline
+inflow = colSums(F)
+
+# expected flow
+E = outer(outflow, inflow) / n
+
+# test between difference and expected
+X = (F - E) / sqrt(E)
+```
+
+Now let's see what are the normalized most self citing fields.
+
+```{r}
+# Who self-cites the MOST after normalization? (diagonal of X)
+diagX = diag(X)
+sort(diagX) |> tail()
+```
+
+We can see now that Clinical Medicine is no longer the most self citing (normalized) so the field is probably just big. Astronomy, Mathematics and Language and Linguistics are probably fields in which there's an internal citation culture to cite themselves.
+
+## Visualize the normalized flow network
+
+Let's visualize the network by having the width of the edge proportional to the weight and the color being red if positive (more than unexpected) and green if negative (less than expected).
+
+```{r fig.width = 12, fig.height = 15}
+g = graph_from_adjacency_matrix(X, mode = "directed", weighted = TRUE)
+
+# shorten names to fit on the plot
+V(g)$name = abbreviate(disc, 12)
+
+edge_cols  = ifelse(E(g)$weight > 0, "red", "green")
+edge_width = sqrt(abs(E(g)$weight)) / 4
+
+plot(g,
+     edge.color  = edge_cols,
+     edge.width  = edge_width,
+     edge.curved = 0.2,        # slight curves: helps follow directions
+     vertex.label.cex = 0.5,   # smaller labels
+     layout = layout_with_fr(g, weights = abs(E(g)$weight)))
+```
+
+We can see that the most unexpected citations are the **self citations**, and basically every field cites the other ones, creating a "hair ball".
+
+## Rao quadratic entropy
+
+We can now use Rao quadratic entropy to discover the interdisciplinarity of every single discipline. That is, picking 2 citations that point from a single discipline how probable is to have them pointing at different disciplines.
+
+So if $Q$ is close to $0$ all citations are likely to go at a single discipline, while if $Q$ is close to $1$ it means the citations are very interdisciplinary.
+
+```{r}
+p = matrix(0, nrow = ndisc, ncol = ndisc)
+for (i in 1:ndisc) {
+  p[i, ] = F[i, ] / outflow[i]
+}
+
+rao = 1 - rowSums(p^2)
+
+rao_rank = data.frame(discipline = disc, rao = rao)[order(-rao), ]
+head(rao_rank, 5)
+```
+
+```{r}
+tail(rao_rank, 5)
+```
+
+So the most interdisciplinary are General and industrial engineering, Instrumens and instrumantations and Basic medical sciences while the ones giving the less diverse citations are Astronomy and astrophysics, Earth sciences and Mathematics.
