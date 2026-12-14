@@ -1,0 +1,112 @@
+---
+title: "Madrid train bombing network"
+author: "Claudio Desideri"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+# cache results
+knitr::opts_chunk$set(cache=TRUE, echo = TRUE, eval = TRUE, message=F, warning = F, fig.align='center')
+```
+Jose A. Rodriguez of the University of Barcelona created a network of the individuals involved in the bombing of commuter trains in Madrid on March 11, 2004. Rodriguez used press accounts in the two major Spanish daily newspapers (El Pais and El Mundo) to reconstruct the terrorist network. The names included were of those people suspected of having participated and their relatives. Rodriguez specified 4 kinds of ties linking the individuals involved:
+
++ Trust-friendship (contact, kinship, links in the telephone center).
++ Ties to Al Qaeda and to Osama Bin Laden.
++ Co-participation in training camps or wars.
++ Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+## Dataset
+* A [CSV](nodes.csv) with names of terrorists
+* A [CSV](ties.csv) with connections and strength of connection among terrorists
+
+
+## Data challenges
+1. Use similarity among pairs of terrorists to detect the most similar and most dissimilar individuals 
+1. Use clustering and dissimilarity as distance to discover the terrorist cells and highlight the cells in the terrorist network using different colors
+
+
+## Most similar and dissimilar
+
+Let's load the data, build the graph and 
+
+```{r}
+library(igraph)
+
+nodes = read.csv("data/nodes.csv")
+ties  = read.csv("data/ties.csv")
+g = graph_from_data_frame(ties, vertices = nodes, directed = FALSE)
+
+# weighted adjacency matrix (A(i,j) is the rank of the relationship)
+A = as_adjacency_matrix(g, attr = "weight", sparse = FALSE)
+
+norms = apply(A, 2, function(x) sqrt(x %*% x)) # length
+
+S = diag(1/norms) %*% t(A) %*% A %*% diag(1/norms)
+S[!is.finite(S)] = 0 # isolated people have sim 0
+
+diag(S) = 0 # ignore comparing to themselves
+```
+
+Let's see who are the most similar.
+
+```{r}
+max(S) 
+which(S == max(S), arr.ind = TRUE)
+```
+
+And their names.
+```{r}
+V(g)$name[c(43, 51)]
+```
+
+And the most dissimilar pairs.
+```{r}
+min(S)
+sum(S[upper.tri(S)] == 0)
+V(g)$name[which(degree(g) == 0)]
+```
+
+We can see that we have many pairs of people that are the most dissimilarly possible, with a value of 0. We can also observe that there are 6 people that have no ties with everyone (degree 0), so they're probably part of the cause for this behaviuor.
+
+## Terrorist cells and plot
+
+Now let's create the dendrogram.
+
+```{r}
+# distance
+D = 1 - S
+diag(D) = 0
+d = as.dist(D) # dist object
+
+# hierarchical clustering
+hc = hclust(d, method = "average")
+plot(hc) # dendrogram
+```
+Every vertical line is a cluster and the height represent how dissimilar they were. This means that tall lines represent dissimilar groups and short one near identical ones.
+
+Let's see if there are any pronounced jumps in heights.
+
+```{r}
+plot(hc$height, type = "b")
+```
+We haven't found any major jump in height. This tells us the graph is more of an interconnected mass. So let's use Louvain.
+
+```{r}
+set.seed(42) # fix seed
+lv = cluster_louvain(g)
+lv
+modularity(lv)
+table(lv$membership)
+```
+We now have found 5 groups of multiple people and 6 isolated persons. We can see we have 0.4376 as modularity, so there are 44% internal connections more than a random network would. Let's plot it.
+
+```{r fig.width = 12, fig.height = 15}
+coords = layout_with_fr(g)
+plot(g, layout = coords,
+     vertex.color = lv$membership,
+     vertex.size = 4 + degree(g)/2,
+     vertex.label.cex = 0.55)
+```
+This graph shows the 5 groups (colored differently) that are mostly tied together using the Louvain method (ad the 6 isolated guys).
