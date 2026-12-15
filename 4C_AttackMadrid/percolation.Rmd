@@ -1,0 +1,157 @@
+---
+title: "Madrid train bombing network"
+author: "Claudio Desideri"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+# cache results
+knitr::opts_chunk$set(cache=TRUE, echo = TRUE, eval = TRUE, message=TRUE, warning = TRUE, fig.align='center')
+```
+Jose A. Rodriguez of the University of Barcelona created a network of the individuals involved in the bombing of commuter trains in Madrid on March 11, 2004. Rodriguez used press accounts in the two major Spanish daily newspapers (El Pais and El Mundo) to reconstruct the terrorist network. The names included were of those people suspected of having participated and their relatives. Rodriguez specified 4 kinds of ties linking the individuals involved:
+
++ Trust-friendship (contact, kinship, links in the telephone center).
++ Ties to Al Qaeda and to Osama Bin Laden.
++ Co-participation in training camps or wars.
++ Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+## Dataset
+* A [CSV](names.csv) with names of terrorists
+* A [CSV](edges.csv) with connections and strength of connection among terrorists
+
+
+## Data challenges
+1. Use k-connected components to find the cohesive groups of terrorists. Highlight the cohesive groups in the graph
+2. Apply different node removal strategies to stress the resilience of the network
+
+## K-connected components and cohesion
+We know that a k-connected component is a group where every pair is linked by at least k indipendent paths. This means a couple having a high k is harder to disconnect.
+
+```{r}
+library(igraph)
+
+names_df = read.csv("data/names.csv")
+edges    = read.csv("data/edges.csv")
+verts    = data.frame(id = 1:nrow(names_df), name = names_df$name)
+g = graph_from_data_frame(edges, vertices = verts, directed = FALSE)
+
+cc = components(g)
+cc$no # number of components
+table(cc$csize) # sizes
+```
+
+We can see there are 7 groups. One with size 64 and 6 with size 1. So 6 groups are made by 1 person only. Now let's see the cohesion of the graph.
+
+```{r}
+b = cohesive_blocks(g)
+print(b)
+cohesion(b)
+```
+
+The cohesion tells us the largest k for which it's still a k-component. Here we have B-13 and B-14, two groups for which we should remove 10 people to split them, so they're highly cohesive. Now let's print the names and plot it in order to visually see the cohesive groups.
+
+```{r}
+bn = blocks(b)
+
+V(g)$name[bn[[13]]] # first 10-connected
+V(g)$name[bn[[14]]] # second 10-connected
+V(g)$name[bn[[15]]] # 8-connected
+```
+```{r fig.width=15, fig.height=12}
+set.seed(42)
+V(g)$color = "grey80"
+V(g)$color[bn[[13]]] = "red"
+V(g)$color[bn[[14]]] = "blue"
+V(g)$color[bn[[15]]] = "yellow"
+
+plot(g, layout = layout_nicely(g),
+     vertex.label.cex = 1,
+     edge.width = 1)
+```
+
+We can observe that also in our visual representation the cohesive groups are at the center while the less cohesive groups are more peripheral.
+
+## Network resilience
+
+The idea of percolation is of removing one person at a time from the graph and after each removal we evaluate how big is the largest remaining cluster. If the removal is random can be considered a failure, if it's targeted can be considered an attack.
+
+Let's define the percolation function.
+
+```{r}
+percolate = function(g, size, d) {
+  
+  giant = vector()
+  
+  # initial size of giant component
+  c = components(g)
+  giant[1] = max(c$csize)
+  
+  # find vital nodes
+  names(d) = 1:length(d)
+  d = sort(d, decreasing=TRUE)
+  vital = as.integer(names(d[1:size]))
+  
+  # compute size of giant component after incremental removal 
+  for (i in 1:size) {
+    c = components(delete_vertices(g, vital[1:i]))
+    giant[i+1] = max(c$csize)
+  }
+  
+  return(giant)
+}
+```
+
+Let's try the random removal as first strategy and see how it behaves.
+
+```{r}
+size = vcount(g)/2 # half the network
+set.seed(1)
+rand = percolate(g, size, d = sample(V(g), size))
+rand
+```
+There is a gentle decline, so the giant component survives for a long time. So random removal is not an adequate strategy, because it probably targets peripheral nodes.
+
+Let's try other strategies out.
+
+```{r}
+size = vcount(g)/2
+set.seed(1)
+
+deg = percolate(g, size, d = degree(g))
+pr  = percolate(g, size, d = page_rank(g)$vector)
+bet = percolate(g, size, d = betweenness(g))
+clo = percolate(g, size, d = closeness(g))
+
+deg
+pr
+bet
+clo
+```
+
+Let's see them visually.
+
+```{r}
+library(ggplot2)
+
+# put five curves into one long table
+# removed | giant | strategy
+curves = data.frame(
+  removed  = rep(0:size, 5),
+  giant    = c(rand, deg, pr, bet, clo),
+  strategy = rep(c("random", "degree", "PageRank", "betweenness", "closeness"), 
+                 each = size + 1)
+)
+
+ggplot(curves, aes(x = removed, y = giant, color = strategy)) +
+  geom_line(linewidth = 1) +
+  geom_hline(yintercept = vcount(g)/2, linetype = "dashed", color = "grey40") +
+  scale_color_brewer(palette = "Dark2") +
+  labs(x = "Number of removed nodes",
+       y = "Size of giant component",
+       color = "Removal strategy") +
+  theme_minimal()
+```
+
+We can observe how the random approach has the weakest effect while the betweenness and pagerank strategies are the most effective. Probably removing the links between clusters is more effective than removing the nodes with a higher degree. To effectively "attack" this network then, we should proceed by looking and removing nodes with a high betweenness.
